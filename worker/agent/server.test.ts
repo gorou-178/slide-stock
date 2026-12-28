@@ -36,6 +36,37 @@ it("advertises the issuer, scopes and signing algorithms", async () => {
   expect((await call("/api/agent/stocks")).status).toBe(401);
 });
 
+it("identifies authorization entry failures before login without echoing the URL", async () => {
+  const wrongOrigin = await handleAgent(new Request("https://other.example/authorize?state=private"), {
+    AGENT_LIMITER: { fetch: request => checkLimit(request, env) },
+    DB: env.DB, OAUTH_KV: env.OAUTH_KV, SESSION_SECRET: secret, CALLBACK_URL: issuer + "/api/auth/callback",
+  }, createExecutionContext());
+  expect(wrongOrigin.status).toBe(400);
+  expect(await wrongOrigin.json()).toEqual({ error: "invalid_request", error_description: "authorization_origin" });
+  const wrongMethod = await call("/authorize", { method: "PUT" });
+  expect(wrongMethod.status).toBe(405);
+  expect(await wrongMethod.json()).toEqual({ error: "invalid_request", error_description: "authorization_method" });
+  expect(await (await call("/oauth/token")).json()).toEqual({ error: "invalid_request" });
+});
+
+it("distinguishes Poppy metadata failures without exposing request or response data", async () => {
+  const cookie = "__Host-session=" + await createSessionCookie(TEST_USERS[0].id, secret, 600);
+  const params = new URLSearchParams({
+    client_id: client, redirect_uri: redirect, scope: "stocks:read stocks:write", response_type: "code",
+    state: "a".repeat(128), prompt: "consent", code_challenge: await digest(crypto.randomUUID()), code_challenge_method: "S256",
+  });
+  const show = () => call("/authorize?" + params, { headers: { cookie } });
+  const metadata = { client_id: client, redirect_uris: [redirect], jwks_uri: client + "/keys", token_endpoint_auth_method: "private_key_jwt" };
+  vi.stubGlobal("fetch", async () => new Response("private upstream body", { status: 403 }));
+  expect(await (await show()).json()).toEqual({ error: "invalid_request", error_description: "metadata_http_403" });
+  vi.stubGlobal("fetch", async () => { throw new Error("private network details"); });
+  expect(await (await show()).json()).toEqual({ error: "invalid_request", error_description: "metadata_fetch" });
+  vi.stubGlobal("fetch", async () => Response.json(metadata));
+  expect((await show()).status).toBe(200);
+  params.set("redirect_uri", redirect + "/other");
+  expect(await (await show()).json()).toEqual({ error: "invalid_request", error_description: "authorization_parameters" });
+});
+
 it("only accepts the configured public client and enforces PKCE", async () => {
   const cookie = "__Host-session=" + await createSessionCookie(TEST_USERS[0].id, secret, 600);
   const verifier = await digest(crypto.randomUUID());

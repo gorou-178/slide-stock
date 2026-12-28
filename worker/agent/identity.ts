@@ -21,11 +21,17 @@ function publicUrl(value: unknown) {
   return url;
 }
 
-async function documentAt(url: URL) {
+type MetadataStage = "metadata_policy" | "metadata_fetch" | `metadata_http_${number}` | "metadata_body" | "metadata_validation";
+type ReportStage = (stage: MetadataStage) => void;
+
+async function documentAt(url: URL, report?: ReportStage) {
+  report?.("metadata_policy");
   check(Cloudflare.compatibilityFlags.global_fetch_strictly_public);
+  report?.("metadata_fetch");
   const response = await fetch(url.href, {
     redirect: "manual", signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" },
   });
+  report?.(response.ok ? "metadata_body" : `metadata_http_${response.status}`);
   check(response.ok && response.body);
   const reader = response.body.getReader();
   const bytes = new Uint8Array(65536);
@@ -43,10 +49,11 @@ async function documentAt(url: URL) {
   return JSON.parse(new TextDecoder().decode(bytes.subarray(0, offset))) as Record<string, unknown>;
 }
 
-export async function resolveClient(clientId: string) {
+export async function resolveClient(clientId: string, report?: ReportStage) {
   const url = publicUrl(clientId);
   check(url.pathname !== "/" && !url.search);
-  const data = await documentAt(url);
+  const data = await documentAt(url, report);
+  report?.("metadata_validation");
   check(data.client_id === clientId && data.token_endpoint_auth_method === "private_key_jwt");
   const keys = publicUrl(data.jwks_uri);
   check(keys.host === url.host);

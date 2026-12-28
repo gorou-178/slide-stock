@@ -26,11 +26,11 @@ const endpoint = "/oauth/token";
 const api = "/api/agent/stocks";
 const metadata = "/.well-known/oauth-authorization-server";
 
-function error(code: string, status = 400) {
-  return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
+function error(code: string, status = 400, description?: string) {
+  return Response.json({ error: code, error_description: description }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function clientRegistry(kv: KVNamespace, muse?: Client, authenticated?: Client) {
+function clientRegistry(kv: KVNamespace, report: (stage: string) => void, muse?: Client, authenticated?: Client) {
   const clients = new Map<string, Promise<Client>>();
   return new Proxy(kv, {
     get(target, prop) {
@@ -44,7 +44,10 @@ function clientRegistry(kv: KVNamespace, muse?: Client, authenticated?: Client) 
         if (authenticated && authenticated.clientId !== id) return null;
         if (id === "muse" && !muse) return null;
         const registered = authenticated ?? (id === "muse" ? muse : undefined);
-        if (!clients.has(id)) clients.set(id, registered ? Promise.resolve(registered) : resolveClient(id));
+        if (!clients.has(id)) clients.set(id, registered ? Promise.resolve(registered) : resolveClient(id, report).then(client => {
+          report("authorization_parameters");
+          return client;
+        }));
         const { clientId, clientName, redirectUris } = await clients.get(id)!;
         return { clientId, clientName, redirectUris, tokenEndpointAuthMethod: "none" };
       };
@@ -103,8 +106,10 @@ async function stocks(request: Request, env: Bindings, auth: OAuthResourceAuth) 
 export async function handleAgent(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const origin = new URL(env.CALLBACK_URL).origin;
-  if (url.origin !== origin || url.protocol !== "https:") return error("invalid_request");
   const path = url.pathname;
+  if (url.origin !== origin || url.protocol !== "https:") {
+    return error("invalid_request", 400, path === "/authorize" ? "authorization_origin" : undefined);
+  }
   if (path === "/.well-known/poppy.json") return poppy(url);
   if (path === "/openapi.json") return openapi(origin);
   if (!env.OAUTH_KV) return error("temporarily_unavailable", 503);
@@ -112,7 +117,9 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     [endpoint]: ["POST"], [api]: ["GET", "POST"], "/authorize": ["GET", "POST"],
     "/connections": ["GET", "POST"], [metadata]: ["GET"], "/.well-known/oauth-protected-resource": ["GET"],
   };
-  if (!methods[path]?.includes(request.method)) return error("invalid_request", 405);
+  if (!methods[path]?.includes(request.method)) {
+    return error("invalid_request", 405, path === "/authorize" ? "authorization_method" : undefined);
+  }
   const muse = museClient(env.MUSE_REDIRECT_URI);
   let client: Client | undefined;
   if (path === endpoint) {
@@ -122,18 +129,20 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
       return error("invalid_client", 401);
     }
   }
+  let stage = "account_lookup";
+  const report = (value: string) => { stage = value; };
   const provider = new OAuthProvider<ProviderEnv>({
     apiRoute: api, authorizeEndpoint: "/authorize", tokenEndpoint: endpoint,
     scopesSupported: Object.keys(scopes), allowTokenExchangeGrant: false,
     resourceMetadata: { resource: origin, authorization_servers: [origin], scopes_supported: Object.keys(scopes) },
     apiHandler: { fetch: (req: Request, bindings: ProviderEnv, context: ExecutionContext) =>
       stocks(req, bindings, (context as ExecutionContext & { auth: OAuthResourceAuth }).auth) },
-    defaultHandler: { fetch: (req, bindings) => consent(req, bindings, bindings.OAUTH_PROVIDER!) },
+    defaultHandler: { fetch: (req, bindings) => consent(req, bindings, bindings.OAUTH_PROVIDER!, report) },
   });
   try {
     const response = await provider.fetch(request, {
       AGENT_LIMITER: env.AGENT_LIMITER, DB: env.DB, SESSION_SECRET: env.SESSION_SECRET, CALLBACK_URL: env.CALLBACK_URL,
-      OAUTH_KV: clientRegistry(env.OAUTH_KV, muse, client),
+      OAUTH_KV: clientRegistry(env.OAUTH_KV, report, muse, client),
     }, {
       props: {}, waitUntil: task => ctx.waitUntil(task),
       passThroughOnException: () => ctx.passThroughOnException(),
@@ -149,6 +158,9 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     if (path === api || path === endpoint) response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (e) {
+    if (path === "/authorize" && request.method === "GET") {
+      return error(e instanceof AuthorizationError ? e.code : "invalid_request", 400, stage);
+    }
     if (e instanceof AuthorizationError) return error(e.code);
     if (path === "/authorize") return error("invalid_request");
     throw e;
