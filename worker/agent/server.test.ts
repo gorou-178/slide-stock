@@ -113,6 +113,7 @@ it("binds consent to the browser, enforces scopes and revokes access", async () 
   expect((await call(api, { headers, method: "POST" })).status).toBe(403);
   expect((await call(api, { headers: { ...headers, "Poppy-Version": "1.0", "Poppy-Session": "invalid" } })).status).toBe(400);
   const list = await (await call("/connections", { headers: { cookie } })).text();
+  expect(list).toContain('href="/connect"');
   const grant = list.match(/name="grant" value="([^"]+)"/)![1];
   const revoke = (origin: string) => call("/connections", { method: "POST", headers: { cookie, origin }, body: new URLSearchParams({ grant }) });
   expect((await revoke("https://other.example")).status).toBe(403);

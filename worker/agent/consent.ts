@@ -60,10 +60,11 @@ export async function consent(request: Request, env: Pick<Env, "DB" | "SESSION_S
       await oauth.revokeGrant(grant.id, userId);
       return redirect("/connections");
     }
-    return page("連携中のエージェント", account, grants.map(g =>
+    const connections = grants.map(g =>
       `<section><h2>${escape(g.metadata?.name ?? g.clientId)}</h2><bdi>${escape(g.clientId)}</bdi>${permissions(g.scope)}
       <form method="post"><button name="grant" value="${escape(g.id)}">連携を解除</button></form></section>`
-    ).join("") || "<p>連携中のエージェントはありません。</p>");
+    ).join("") || "<p>連携中のエージェントはありません。</p>";
+    return page("連携中のエージェント", account, '<p><a href="/connect">エージェント接続手順</a></p>' + connections);
   }
   if (!form) {
     const parsed = await oauth.parseAuthRequest(request);

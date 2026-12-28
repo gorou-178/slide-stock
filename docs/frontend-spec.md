@@ -1108,6 +1108,7 @@ src/
   </main>
   <footer class="site-footer">
     <nav class="footer-nav" aria-label="フッターナビゲーション">
+      <a href="/connect">エージェント接続手順</a>
       <a href="/privacy">プライバシーポリシー</a>
       <a href="/terms">利用規約</a>
       <a href="https://github.com/gorou-178/slide-stock" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1610,3 +1611,5 @@ body {
 ## エージェント連携
 
 `/authorize` はログイン中の本人、クライアント名と識別子、戻り先、要求権限と影響を表示し、許可と拒否を選べる。ナビゲーションから `/connections` に移動し、本人の許可一覧を確認して個別に失効できる。
+
+公開ページ `/connect` はフッターと連携管理から参照できる。利用者が接続先をコピーし、Muse または Poppy 対応エージェントから連携を開始できるよう、必要な権限、同意、動作確認、連携解除、接続に失敗した場合の対処を案内する。
