@@ -2,7 +2,13 @@ name = "slide-stock-api"
 main = "worker/index.ts"
 compatibility_date = "2025-02-14"
 
+compatibility_flags = ["global_fetch_strictly_public"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "slide-stock-db"
 database_id = "placeholder-replace-with-actual-id"
+
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "local-oauth"

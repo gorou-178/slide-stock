@@ -1,6 +1,6 @@
 name = "slide-stock"
 compatibility_date = "2025-02-14"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 # Cloudflare Pages の Wrangler 設定。
 # `pages_build_output_dir` を指定することで本ファイルが Pages デプロイで参照される
@@ -27,3 +27,6 @@ CALLBACK_URL = "https://slide-stock.gorou.dev/api/auth/callback"
 binding = "DB"
 database_name = "slide-stock-db"
 database_id = "44ece48f-84d2-4a02-8df4-470f3b2b6e23"
+
+[[kv_namespaces]]
+binding = "OAUTH_KV"
