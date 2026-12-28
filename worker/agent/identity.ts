@@ -83,7 +83,7 @@ export async function verifyAssertion(db: D1Database, client: Client, issuer: st
   const { payload, protectedHeader } = await jwtVerify(jwt, await keySet(client), {
     algorithms, issuer: client.clientId, subject: client.clientId, audience: issuer,
   });
-  check(payload.aud === issuer && (!protectedHeader.typ || ["jwt", "client-authentication+jwt"].includes(protectedHeader.typ.toLowerCase())));
+  check(payload.aud === issuer && (!protectedHeader.typ || ["jwt", "client-authentication+jwt", "application/client-authentication+jwt"].includes(protectedHeader.typ.toLowerCase())));
   const { jti, exp } = checkLifetime(payload, 300);
   const hash = await digest(JSON.stringify([client.clientId, jti]));
   const [, insert] = await db.batch([

@@ -44,7 +44,7 @@ function clientRegistry(kv: KVNamespace, authenticated?: Client) {
 
 async function authenticate(request: Request, env: Bindings, issuer: string) {
   if (request.headers.has("authorization") ||
-    request.headers.get("content-type")?.split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/x-www-form-urlencoded") {
     throw new Error("Invalid authentication method");
   }
   const body = new URLSearchParams(await request.text());
@@ -115,8 +115,12 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
   });
   try {
     const response = await provider.fetch(request, {
-      ...env, OAUTH_PROVIDER: undefined, OAUTH_KV: clientRegistry(env.OAUTH_KV, client),
-    }, ctx);
+      DB: env.DB, SESSION_SECRET: env.SESSION_SECRET, CALLBACK_URL: env.CALLBACK_URL,
+      OAUTH_KV: clientRegistry(env.OAUTH_KV, client),
+    }, {
+      props: {}, waitUntil: task => ctx.waitUntil(task),
+      passThroughOnException: () => ctx.passThroughOnException(),
+    });
     if (path === metadata && response.ok) {
       return Response.json({
         ...await response.json<object>(), client_id_metadata_document_supported: true,

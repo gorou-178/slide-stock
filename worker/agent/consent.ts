@@ -9,7 +9,7 @@ const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "
 function page(title: string, account: string, body: string, headers = new Headers()) {
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "no-store");
-  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Referrer-Policy", "same-origin");
   headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   return new Response(`<!doctype html><html lang="ja"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} | Slide Stock</title>
@@ -28,7 +28,7 @@ function permissions(scope: string[]) {
 function redirect(location: string, headers = new Headers()) {
   headers.set("Location", location);
   headers.set("Cache-Control", "no-store");
-  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Referrer-Policy", "same-origin");
   return new Response(null, { status: 303, headers });
 }
 
@@ -49,7 +49,7 @@ export async function consent(request: Request, env: Pick<Env, "DB" | "SESSION_S
     const grants: GrantSummary[] = [];
     let cursor: string | undefined;
     do {
-      const result = await oauth.listUserGrants(userId, { cursor });
+      const result = await oauth.listUserGrants(userId, cursor ? { cursor } : {});
       grants.push(...result.items);
       cursor = result.cursor;
     } while (cursor);
