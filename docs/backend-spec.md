@@ -2458,3 +2458,10 @@ oEmbed レスポンスが異常に大きい場合に備え、レスポンスボ�
 const MAX_OEMBED_RESPONSE_SIZE = 100 * 1024;  // 100 KB
 const MAX_HTML_RESPONSE_SIZE = 500 * 1024;     // 500 KB
 ```
+
+## エージェント API
+
+- `GET /authorize` で既存ログインを確認し、`POST /authorize` で同意を確定する。認可コードと PKCE S256 を必須とする。`POST /oauth/token` で交換、更新、失効を扱う。
+- `/.well-known/` 配下の `oauth-authorization-server`、`oauth-protected-resource`、`poppy.json` と `/openapi.json` を公開する。CIMD の HTTPS URL をクライアント識別子とし、同じホストの鍵で ES256 または PS384 の署名、発行者宛の単一 audience、最長300秒の有効期間、再利用の有無を検証する。
+- `/api/agent/stocks` は Bearer 専用。GET は `stocks:read` で本人のメモを含む一覧、POST は `stocks:write` で URL 登録を提供する。既存 API と同じ所有者制約を使う。任意の `Idempotency-Key` は同一ユーザー・クライアント・正規化 URL の再送で登録 ID を返し、異なる URL は 409 とする。
+- 通常の OAuth 呼び出しも受け付ける。Poppy ヘッダーを伴う場合は [Poppy 1.0](https://personalagentprotocol.org/docs/1.0/spec) の委譲署名、セッション署名、リクエストとアクセストークンへの結び付きを確認する。

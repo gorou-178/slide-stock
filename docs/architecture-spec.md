@@ -452,3 +452,7 @@ Pages プロジェクト名は Cloudflare Dashboard で確認（`slide-stock.pag
 
 - MVP では SESSION_SECRET の手動ローテーションで対応
 - ローテーション時は新しいキーで署名し、検証時は旧キーもフォールバックで確認する仕組みを将来検討
+
+## エージェント連携
+
+Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサーバーを提供する。発行者は `CALLBACK_URL` のオリジンに固定する。Pages には環境ごとに別の `OAUTH_KV` をバインドし、`global_fetch_strictly_public` を有効にする。認可コード、トークン、同意トランザクション、許可の管理は Cloudflare Workers OAuth Provider に委ねる。公開前に D1 に [0004](../migrations/0004_agent.sql) を適用する。

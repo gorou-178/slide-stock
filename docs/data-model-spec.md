@@ -261,3 +261,7 @@ export interface UserRow {
 ---
 
 *統合元: `database.md`, `plan-db-types.md`*
+
+## エージェント連携
+
+`agent_audit` は利用者、クライアント、権限、操作、対象、時刻と登録再送判定用のキー・正規化 URL を保持する。登録成功と監査記録を同一バッチで確定する。`agent_assertions` は署名付きクライアント認証の再利用を防ぐため、識別子のハッシュと期限だけを保持する。
