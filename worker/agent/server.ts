@@ -9,6 +9,7 @@ import { handleCreateStock } from "../handlers/stock-create";
 import { algorithms, resolveClient, verifyAssertion, verifySession } from "./identity";
 import { poppy, openapi, scopes } from "./discovery";
 import { consent } from "./consent";
+import { limitAgent } from "./rate-limit";
 import { audit } from "./audit";
 
 type Bindings = Pick<Env, "DB" | "OAUTH_KV" | "MUSE_REDIRECT_URI" | "SESSION_SECRET" | "CALLBACK_URL">;
@@ -90,6 +91,8 @@ async function stocks(request: Request, env: Bindings, auth: OAuthResourceAuth) 
   const write = request.method === "POST";
   const required = write ? "stocks:write" : "stocks:read";
   if (!scope.includes(required)) return insufficientScope(auth, [required]);
+  const limited = await limitAgent(env.DB, userId, clientId, write ? "create" : "list");
+  if (limited) return limited;
   const agent = { clientId, scope };
   if (write) return handleCreateStock(request, env, { userId }, agent);
   const list = await handleListStocks(request, env, { userId });

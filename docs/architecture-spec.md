@@ -455,7 +455,7 @@ Pages プロジェクト名は Cloudflare Dashboard で確認（`slide-stock.pag
 
 ## エージェント連携
 
-Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサーバーを提供する。発行者は `CALLBACK_URL` のオリジンに固定する。Pages には環境ごとに別の `OAUTH_KV` をバインドし、`global_fetch_strictly_public` を有効にする。認可コード、トークン、同意トランザクション、許可の管理は Cloudflare Workers OAuth Provider に委ねる。公開前に D1 に [0004](../migrations/0004_agent.sql) を適用する。
+Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサーバーを提供する。発行者は `CALLBACK_URL` のオリジンに固定する。Pages には環境ごとに別の `OAUTH_KV` をバインドし、`global_fetch_strictly_public` を有効にする。認可コード、トークン、同意トランザクション、許可の管理は Cloudflare Workers OAuth Provider に委ねる。公開前に D1 に [0004](../migrations/0004_agent.sql)、[0005](../migrations/0005_agent_rate_limits.sql) の順に未適用分を適用する。
 
 エージェント用パスは [Pages の入口](../worker/cloudflare.ts) で振り分け、既存画面は Astro のフォーム保護を維持する。手元では `npm run build` 後に Pages のローカル実行環境で検証する。Astro 単体の開発サーバーでは専用入口を経由しない。デプロイ前に対象環境の KV namespace を作成し、[Wrangler 設定](../wrangler.toml) の `OAUTH_KV` に対応する `id` を環境ごとに指定する。
 

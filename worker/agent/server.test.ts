@@ -56,7 +56,13 @@ it("only accepts the configured public client and enforces PKCE", async () => {
   const { access_token } = await tokens.json<{ access_token: string }>();
   const headers = { authorization: "Bearer " + access_token };
   expect((await call("/api/agent/stocks", { headers }, redirect)).status).toBe(403);
-  expect((await call("/api/agent/stocks", { headers, method: "POST", body: "{}" }, redirect)).status).toBe(400);
+  const write = () => call("/api/agent/stocks", { headers, method: "POST", body: "{}" }, redirect);
+  for (let i = 0; i < 10; i++) expect((await write()).status).toBe(400);
+  const blocked = await write();
+  expect(blocked.status).toBe(429);
+  expect(await blocked.json()).toEqual({ error: "rate_limit_exceeded" });
+  expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThan(0);
+  expect(Number(blocked.headers.get("Retry-After"))).toBeLessThanOrEqual(60);
   params.delete("code_challenge");
   expect((await show(redirect)).status).toBe(400);
 });
