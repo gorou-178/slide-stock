@@ -36,6 +36,19 @@ it("advertises the issuer, scopes and signing algorithms", async () => {
   expect((await call("/api/agent/stocks")).status).toBe(401);
 });
 
+it("identifies authorization entry failures before login without echoing the URL", async () => {
+  const wrongOrigin = await handleAgent(new Request("https://other.example/authorize?state=private"), {
+    AGENT_LIMITER: { fetch: request => checkLimit(request, env) },
+    DB: env.DB, OAUTH_KV: env.OAUTH_KV, SESSION_SECRET: secret, CALLBACK_URL: issuer + "/api/auth/callback",
+  }, createExecutionContext());
+  expect(wrongOrigin.status).toBe(400);
+  expect(await wrongOrigin.json()).toEqual({ error: "invalid_request", error_description: "authorization_origin" });
+  const wrongMethod = await call("/authorize", { method: "PUT" });
+  expect(wrongMethod.status).toBe(405);
+  expect(await wrongMethod.json()).toEqual({ error: "invalid_request", error_description: "authorization_method" });
+  expect(await (await call("/oauth/token")).json()).toEqual({ error: "invalid_request" });
+});
+
 it("distinguishes Poppy metadata failures without exposing request or response data", async () => {
   const cookie = "__Host-session=" + await createSessionCookie(TEST_USERS[0].id, secret, 600);
   const params = new URLSearchParams({

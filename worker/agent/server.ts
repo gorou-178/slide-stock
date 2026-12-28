@@ -26,8 +26,8 @@ const endpoint = "/oauth/token";
 const api = "/api/agent/stocks";
 const metadata = "/.well-known/oauth-authorization-server";
 
-function error(code: string, status = 400) {
-  return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
+function error(code: string, status = 400, description?: string) {
+  return Response.json({ error: code, error_description: description }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 function clientRegistry(kv: KVNamespace, report: (stage: string) => void, muse?: Client, authenticated?: Client) {
@@ -106,8 +106,10 @@ async function stocks(request: Request, env: Bindings, auth: OAuthResourceAuth) 
 export async function handleAgent(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const origin = new URL(env.CALLBACK_URL).origin;
-  if (url.origin !== origin || url.protocol !== "https:") return error("invalid_request");
   const path = url.pathname;
+  if (url.origin !== origin || url.protocol !== "https:") {
+    return error("invalid_request", 400, path === "/authorize" ? "authorization_origin" : undefined);
+  }
   if (path === "/.well-known/poppy.json") return poppy(url);
   if (path === "/openapi.json") return openapi(origin);
   if (!env.OAUTH_KV) return error("temporarily_unavailable", 503);
@@ -115,7 +117,9 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     [endpoint]: ["POST"], [api]: ["GET", "POST"], "/authorize": ["GET", "POST"],
     "/connections": ["GET", "POST"], [metadata]: ["GET"], "/.well-known/oauth-protected-resource": ["GET"],
   };
-  if (!methods[path]?.includes(request.method)) return error("invalid_request", 405);
+  if (!methods[path]?.includes(request.method)) {
+    return error("invalid_request", 405, path === "/authorize" ? "authorization_method" : undefined);
+  }
   const muse = museClient(env.MUSE_REDIRECT_URI);
   let client: Client | undefined;
   if (path === endpoint) {
@@ -155,9 +159,7 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     return response;
   } catch (e) {
     if (path === "/authorize" && request.method === "GET") {
-      return Response.json({
-        error: e instanceof AuthorizationError ? e.code : "invalid_request", error_description: stage,
-      }, { status: 400, headers: { "Cache-Control": "no-store" } });
+      return error(e instanceof AuthorizationError ? e.code : "invalid_request", 400, stage);
     }
     if (e instanceof AuthorizationError) return error(e.code);
     if (path === "/authorize") return error("invalid_request");
