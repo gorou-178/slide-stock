@@ -455,7 +455,7 @@ Pages プロジェクト名は Cloudflare Dashboard で確認（`slide-stock.pag
 
 ## エージェント連携
 
-Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサーバーを提供する。発行者は `CALLBACK_URL` のオリジンに固定する。Pages には環境ごとに別の `OAUTH_KV` をバインドし、`global_fetch_strictly_public` を有効にする。認可コード、トークン、同意トランザクション、許可の管理は Cloudflare Workers OAuth Provider に委ねる。公開前に D1 に [0004](../migrations/0004_agent.sql)、[0005](../migrations/0005_agent_rate_limits.sql) の順に未適用分を適用する。
+Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサーバーを提供する。発行者は `CALLBACK_URL` のオリジンに固定する。Pages には環境ごとに別の `OAUTH_KV` をバインドし、`global_fetch_strictly_public` を有効にする。認可コード、トークン、同意トランザクション、許可の管理は Cloudflare Workers OAuth Provider に委ねる。公開手順は[本番反映](#エージェント連携の本番反映)を参照する。
 
 エージェント用パスは [Pages の入口](../worker/cloudflare.ts) で振り分け、既存画面は Astro のフォーム保護を維持する。手元では `npm run build` 後に Pages のローカル実行環境で検証する。Astro 単体の開発サーバーでは専用入口を経由しない。デプロイ前に対象環境の KV namespace を作成し、[Wrangler 設定](../wrangler.toml) の `OAUTH_KV` に対応する `id` を環境ごとに指定する。
 
@@ -472,3 +472,44 @@ Provider 1.5.0 の署名方式に PS384 が含まれないため、CIMD 取得�
 | `all` | 静的ファイル、認証、ヘルスチェックを含む全経路 | 上記の全経路が 503 |
 
 [配信ルール](../public/_routes.json) により通常時も静的ファイルを含む全リクエストが Pages の Worker を通るため、Worker の呼び出し回数が増える。切り替えは [Pages の入口](../worker/cloudflare.ts) で行い、D1 と KV に依存しない。ローカル検証には `npm run build` の後で `node scripts/check-maintenance.mjs` を使う。
+
+## エージェント連携の本番反映
+
+既存の Slide Stock に追加する手順。Pages から [Service Binding](https://developers.cloudflare.com/pages/functions/bindings/) の `AGENT_LIMITER` で専用 Worker を呼ぶ。判定用の Worker は公開 URL を持たず、D1 や KV のバインディングも持たない。
+
+1. Cloudflare の対象アカウントと Pages プロジェクト、現在の正常なデプロイ、D1 の復旧方法を確認する。本番とプレビューの KV、D1、判定 Worker を分離する。[専用 Worker 設定](../worker/limiter/wrangler.json) の `namespace_id` はアカウント内で他の用途と重複しない正の整数文字列を使う。プレビューでは別の Worker 名と別の ID でデプロイし、対応する Pages 環境の `services` にその名前を指定する。環境ごとに上書きする場合は [Pages の非継承設定](https://developers.cloudflare.com/pages/functions/wrangler-configuration/) に従い、変数・D1・KV・サービスをまとめて定義する。
+2. [Pages 設定](../wrangler.toml) の `OAUTH_KV` に対象の KV namespace の `id` を設定する。既存の `DB`、`CALLBACK_URL`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`SESSION_SECRET` を確認する。Muse の固定クライアントを使う場合は `MUSE_REDIRECT_URI` を登録する。初回公開時は `MAINTENANCE_MODE` に `agent` を指定しておく。
+3. ローカルで次の検証を行う。
+
+```bash
+npm ci
+npm test
+npm run build
+npm run check:limiter
+node scripts/check-agent.mjs
+node scripts/check-maintenance.mjs
+```
+
+4. Pages のビルドを起動する前に、運用者が専用 Worker を同じアカウントにデプロイする。初回と判定コード・制限値の変更時に `npm run deploy:limiter` を実行する。公開用のルートは追加しない。Pages の自動デプロイにはこの処理が含まれない。
+5. 本番 D1 のテーブルを確認する。既存の `users`、`stocks`、`memos` と 0003 までの適用が前提。
+
+```bash
+npx wrangler d1 execute slide-stock-db --remote --command="SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+```
+
+`agent_audit` と `agent_assertions` が両方とも未作成の場合だけ次を実行する。片方だけ存在する場合は先に [0004](../migrations/0004_agent.sql) とスキーマを照合する。
+
+```bash
+npx wrangler d1 execute slide-stock-db --remote --file=migrations/0004_agent.sql
+```
+
+6. 旧版の 0005 は実行しない。運用者が対象ブランチを push し、PR の CI 通過を確認して main にマージする。Pages の Git 連携が有効なら本番デプロイの成功を確認する。手動配信の場合は main でビルドし、`npx wrangler pages deploy dist/ --project-name slide-stock --branch main` を実行する。
+7. `agent` 停止中にトップ、`/api/health`、`/connect`、`/.well-known/poppy.json`、`/openapi.json` が 200、`/api/agent/stocks` が 503 になることを確認する。`off` に戻して Pages を再デプロイし、未認証の Agent API が 401、認可済みの一覧取得と登録が成功することを確認する。未認証の確認だけでは判定 Worker への接続は検証できない。認可済みで 503 ならサービス名とバインディングを確認する。
+8. 旧版の 0005 を適用済みの場合に限り、旧版への切り戻し期間が終わってから次を実行する。[0006](../migrations/0006_drop_agent_rate_limits.sql) は旧カウンター表と付随するインデックスを削除する。新規環境では不要。
+
+```bash
+npx wrangler d1 execute slide-stock-db --remote --file=migrations/0006_drop_agent_rate_limits.sql
+npx wrangler d1 execute slide-stock-db --remote --command="SELECT name FROM sqlite_master WHERE name='agent_rate_limits'"
+```
+
+確認結果は0行。障害時は `agent` で停止して判定 Worker と Pages を直前の正常な組み合わせに戻す。表削除後に D1 方式へ戻す場合は、旧版の `0005_agent_rate_limits.sql` で空の表を再作成してから旧版を有効にする。以前のカウントは復元されない。

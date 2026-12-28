@@ -28,7 +28,7 @@ export function openapi(origin: string) {
   } };
   const json = (schema: object) => ({ "application/json": { schema } });
   const limited = (limit: number) => ({
-    description: `Up to ${limit} requests per user and client in the last 60 seconds. Wait before retrying.`,
+    description: `Approximate limit of ${limit} requests per 60 seconds per user, client and Cloudflare location. Retry after 60 seconds.`,
     headers: { "Retry-After": { description: "Seconds to wait", schema: { type: "integer", minimum: 1 } } },
     content: json({ type: "object", properties: { error: { const: "rate_limit_exceeded" } } }),
   });
