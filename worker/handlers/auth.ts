@@ -84,7 +84,7 @@ function parseCookies(request: Request): Map<string, string> {
   return cookies;
 }
 
-async function createSessionCookie(
+export async function createSessionCookie(
   userId: string,
   secret: string,
   maxAge: number,

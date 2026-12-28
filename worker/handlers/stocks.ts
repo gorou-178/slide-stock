@@ -31,7 +31,7 @@ interface StockRow {
 export async function handleListStocks(
   request: Request,
   env: StockEnv,
-  auth: AuthContext,
+  auth: Pick<AuthContext, "userId">,
 ): Promise<Response> {
   const url = new URL(request.url);
 
