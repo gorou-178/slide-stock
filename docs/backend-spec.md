@@ -2458,3 +2458,24 @@ oEmbed レスポンスが異常に大きい場合に備え、レスポンスボ�
 const MAX_OEMBED_RESPONSE_SIZE = 100 * 1024;  // 100 KB
 const MAX_HTML_RESPONSE_SIZE = 500 * 1024;     // 500 KB
 ```
+
+## エージェント API
+
+- `GET /authorize` で既存ログインを確認し、`POST /authorize` で同意を確定する。認可コードと PKCE S256 を必須とする。`POST /oauth/token` で交換、更新、失効を扱う。
+- `/.well-known/` 配下の `oauth-authorization-server`、`oauth-protected-resource`、`poppy.json` と `/openapi.json` を公開する。CIMD の HTTPS URL をクライアント識別子とし、同じホストの鍵で ES256 または PS384 の署名、発行者宛の単一 audience、最長300秒の有効期間、再利用の有無を検証する。
+- `/api/agent/stocks` は Bearer 専用。GET は `stocks:read` で本人のメモを含む一覧、POST は `stocks:write` で URL 登録を提供する。既存 API と同じ所有者制約を使う。任意の `Idempotency-Key` は同一ユーザー・クライアント・正規化 URL の再送で登録 ID を返し、異なる URL は 409 とする。
+- 通常の OAuth 呼び出しも受け付ける。Poppy ヘッダーを伴う場合は [Poppy 1.0](https://personalagentprotocol.org/docs/1.0/spec) の委譲署名、セッション署名、リクエストとアクセストークンへの結び付きを確認する。
+
+### Muse の固定クライアント
+
+Muse が通常の公開 OAuth クライアントとして接続する場合は、運用者が確認済みの HTTPS コールバックを `MUSE_REDIRECT_URI` に設定する。設定時だけ `client_id=muse` と `token_endpoint_auth_method=none` を許可し、PKCE S256 を必須とする。署名付きの CIMD クライアントは常に `private_key_jwt` を要求する。
+
+### エージェントのレート制限
+
+認証、Poppy セッション検証（指定時）、スコープ確認を通過した `/api/agent/stocks` のリクエストについて、処理開始前に専用 Worker が [Cloudflare Rate Limiting API](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) を呼ぶ。利用者とクライアントの組み合わせをハッシュ化したキーを使い、一覧は60回、登録は10回を60秒間の目安とする。操作ごとに別の名前空間を使う。再送や入力エラーも対象となり、トークン更新では枠が変わらない。拠点ごとの近似判定のため、上限を一時的に超える場合がある。
+
+超過時は `429`、判定サービスの未設定・障害時は `503` を返す。解除までの残り秒数は取得できないため、どちらも `Retry-After: 60` で1分後の再試行を案内する。通常の Web 画面と認可エンドポイントは対象外。
+
+### メンテナンス応答
+
+[停止範囲](architecture-spec.md#メンテナンスの切り替え) に該当するリクエストは、認証、権限確認、レート制限、データ更新より先に全メソッドで `503` を返す。`Retry-After: 300` と `Cache-Control: no-store` を付ける。API、トークン、発見用 JSON は `{"error":"temporarily_unavailable"}` を返す。`HEAD` は本文を返さない。`agent` では OAuth、連携管理、発見用 JSON は通常どおり提供する。

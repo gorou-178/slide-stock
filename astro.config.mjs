@@ -14,6 +14,7 @@ const APP_VERSION = readFileSync(join(__dirname, 'VERSION'), 'utf-8').trim();
 export default defineConfig({
   output: 'server',
   adapter: cloudflare({
+    workerEntryPoint: { path: "./worker/cloudflare.ts" },
     platformProxy: {
       enabled: true, // dev 環境で D1/Queue バインディングを利用可能に
     },

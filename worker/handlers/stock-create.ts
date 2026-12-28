@@ -3,6 +3,7 @@
  * stock-api-spec.md §3 / oembed-spec.md §5 / ADR-009 §4-2
  */
 
+import { audit, replay, type Agent } from "../agent/audit";
 import { uuidv7 } from "uuidv7";
 import type { AuthContext } from "../middleware/test-auth-bypass";
 import {
@@ -44,7 +45,8 @@ const THUMBNAIL_FETCH_TIMEOUT_MS = 2_000;
 export async function handleCreateStock(
   request: Request,
   env: StockEnv,
-  auth: AuthContext,
+  auth: Pick<AuthContext, "userId">,
+  agent?: Agent,
 ): Promise<Response> {
   let body: unknown;
   try {
@@ -88,6 +90,14 @@ export async function handleCreateStock(
     throw error;
   }
 
+  const key = agent ? request.headers.get("Idempotency-Key") : null;
+  if (key !== null && !/^[!-~]{1,128}$/.test(key)) {
+    return Response.json({ error: "Invalid idempotency key" }, { status: 400 });
+  }
+  const previous = () => agent && key ? replay(env.DB, auth.userId, agent, key, canonicalUrl) : null;
+  const cached = await previous();
+  if (cached) return cached;
+
   const existing = await env.DB.prepare(
     "SELECT id FROM stocks WHERE user_id = ? AND canonical_url = ? LIMIT 1",
   )
@@ -95,7 +105,7 @@ export async function handleCreateStock(
     .first<{ id: string }>();
 
   if (existing) {
-    return jsonError(
+    return (await previous()) ?? jsonError(
       "このスライドは既にストック済みです",
       "DUPLICATE_STOCK",
       409,
@@ -124,7 +134,7 @@ export async function handleCreateStock(
   const now = new Date().toISOString();
 
   try {
-    await env.DB.prepare(
+    const insert = env.DB.prepare(
       `INSERT INTO stocks (
          id, user_id, original_url, canonical_url, provider,
          title, author_name, thumbnail_url, embed_url,
@@ -144,12 +154,16 @@ export async function handleCreateStock(
         metadata.embedUrl,
         now,
         now,
-      )
-      .run();
+      );
+    if (agent) {
+      await env.DB.batch([insert, audit(env.DB, auth.userId, agent, "create", stockId, key, canonicalUrl)]);
+    } else {
+      await insert.run();
+    }
   } catch (e: unknown) {
     // UNIQUE 制約違反（並列レース）→ 409 DUPLICATE_STOCK（spec §3.4 / §3.6 / ADR-009 §4-4）
     if (e instanceof Error && e.message.includes("UNIQUE constraint failed")) {
-      return jsonError(
+      return (await previous()) ?? jsonError(
         "このスライドは既にストック済みです",
         "DUPLICATE_STOCK",
         409,

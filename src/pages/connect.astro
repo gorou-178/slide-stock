@@ -1,0 +1,116 @@
+---
+export const prerender = true;
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="エージェント接続手順" showNavbar={false}>
+  <article>
+    <a class="brand" href="/">Slide Stock</a>
+    <h1>エージェントを接続する</h1>
+    <p>Muse や Poppy 対応のエージェントから、公開スライドを保存したり、保存済みのスライドを探したりできます。</p>
+
+    <ol>
+      <li>
+        <h2>エージェント側で連携を始める</h2>
+        <p>エージェントの接続設定で Slide Stock を選びます。接続先の入力を求められたら、下の URL を貼り付けてください。</p>
+        <div class="address">
+          <code id="server" data-path="">https://slide-stock.gorou.dev</code>
+          <button type="button" id="copy" hidden>接続先をコピー</button>
+        </div>
+        <p id="feedback" role="status"></p>
+        <details>
+          <summary>手動で設定する場合</summary>
+          <p>Muse の固定クライアントを使う場合は、管理者による戻り先 URL の事前登録が必要です。認可コード方式で PKCE の S256 を選び、クライアント ID に <code>muse</code> を指定します。クライアントシークレットは不要です。</p>
+          <p>Poppy 対応エージェントでは、エージェント自身のクライアント ID と署名を使います。</p>
+          <dl>
+            {[
+              ["認可 URL", "/authorize"],
+              ["トークン URL", "/oauth/token"],
+              ["Poppy 設定", "/.well-known/poppy.json"],
+              ["OpenAPI 定義", "/openapi.json"],
+            ].map(([label, path]) => (
+              <div><dt>{label}</dt><dd><code data-path={path}>https://slide-stock.gorou.dev{path}</code></dd></div>
+            ))}
+          </dl>
+        </details>
+      </li>
+      <li>
+        <h2>アカウントと権限を確認する</h2>
+        <p>必要に応じて Google でログインします。同意画面のメールアドレス、申請元、戻り先が意図したものか確認してください。</p>
+        <dl class="permissions">
+          <div><dt>スライドの追加 <code>stocks:write</code></dt><dd>公開スライドを保存できます。追加だけなら、この権限だけで十分です。</dd></div>
+          <div><dt>一覧の読み取り <code>stocks:read</code></dt><dd>保存したスライドの一覧と<strong>個人メモも共有されます。</strong></dd></div>
+        </dl>
+        <p>必要な権限だけが表示されたら「許可する」を選びます。不要な権限があれば「拒否する」を選び、エージェント側で設定を見直してください。</p>
+      </li>
+      <li>
+        <h2>接続を試す</h2>
+        <p>エージェントに戻り、許可した操作を依頼します。</p>
+        <blockquote>このスライドを Slide Stock に保存して</blockquote>
+        <p>SpeakerDeck、Docswell、Google Slides の公開 URL を添えてください。保存結果は<a href="/stocks">ストック一覧</a>で確認できます。</p>
+        <blockquote>Slide Stock に最近保存したスライドを3件教えて</blockquote>
+        <p>読み取りだけを許可した場合は、こちらを試してください。</p>
+      </li>
+    </ol>
+
+    <section>
+      <h2>利用回数の上限</h2>
+      <p>同じアカウントとエージェントの組み合わせで、60秒間に一覧取得は60回、登録は10回が目安です。Cloudflare の拠点ごとに集計するため、実際に制限がかかるタイミングは前後します。再送や入力エラーも回数に含まれます。</p>
+      <p>上限に達した場合（<code>429</code>）は、<code>Retry-After</code> に示された秒数だけ待ってから再試行してください。秒数が表示されない場合は、1分待ってください。混雑や一時的な障害（<code>503</code>）の場合も、指定された秒数を待って再試行してください。通常の Web 画面は引き続き使えます。</p>
+    </section>
+    <section>
+      <h2>連携を解除するには</h2>
+      <p>連携管理で対象のエージェントを確認し、「連携を解除」を選びます。ログアウトしても連携は続きます。解除しても保存済みのスライドは残ります。</p>
+      <a class="manage" href="/connections">連携管理へ</a>
+    </section>
+    <details>
+      <summary>接続できないときは</summary>
+      <p>接続先 URL と Google アカウントを確認し、エージェント側から接続をやり直してください。Muse の戻り先が一致しない場合は、管理者に登録状況を確認してください。</p>
+      <p>接続後に特定の操作だけ失敗する場合は、連携管理で許可した権限を確認してください。権限を変更するには、いったん解除して再接続します。</p>
+      <p>パスワード、認可コード、アクセストークンはチャットに貼り付けないでください。</p>
+    </details>
+  </article>
+</BaseLayout>
+
+<script>
+  for (const field of document.querySelectorAll<HTMLElement>("[data-path]")) {
+    field.textContent = location.origin + field.dataset.path;
+  }
+  const copy = document.querySelector<HTMLButtonElement>("#copy")!;
+  const feedback = document.querySelector<HTMLElement>("#feedback")!;
+  if (navigator.clipboard) {
+    copy.hidden = false;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.origin);
+        feedback.textContent = "接続先をコピーしました。";
+      } catch {
+        feedback.textContent = "上の URL を選択してコピーしてください。";
+      }
+    });
+  }
+</script>
+
+<style>
+  article { max-width: 46rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); background: white; border: 1px solid var(--color-border); border-radius: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+  .brand { font-weight: 700; }
+  h1 { margin: 1rem 0; font-size: clamp(1.4rem, 5vw, 2rem); line-height: 1.4; }
+  h2 { font-size: 1.14rem; line-height: 1.6; }
+  p, dl, blockquote, .address, .manage { margin-top: .75rem; }
+  ol { list-style: none; counter-reset: step; }
+  li, section, details { margin-top: 1.5rem; border-top: 1px solid var(--color-border); padding-top: 1.5rem; }
+  li { counter-increment: step; }
+  li h2 { display: flex; gap: .75rem; }
+  li h2::before { content: counter(step); background: var(--color-primary-hover); color: white; border-radius: 50%; text-align: center; flex: 0 0 1.8rem; height: 1.8rem; }
+  code { font: .9rem/1.6 var(--font-family-mono); user-select: all; }
+  .address, .permissions, blockquote { background: var(--color-surface); padding: 1rem; border-radius: var(--border-radius); }
+  .address { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+  button, .manage { padding: .65rem 1rem; font: inherit; font-size: .9rem; background: var(--color-primary-hover); color: white; border: 0; border-radius: 6px; cursor: pointer; }
+  .manage { display: inline-block; }
+  summary { color: var(--color-primary-hover); cursor: pointer; font-weight: bold; }
+  dt { font-weight: bold; }
+  dt code { color: var(--color-primary-hover); }
+  dl div + div { margin-top: 1rem; }
+  blockquote { border-left: 3px solid var(--color-primary); }
+  #feedback { font-size: var(--font-size-sm); }
+</style>
