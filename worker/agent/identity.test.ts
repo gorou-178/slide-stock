@@ -14,6 +14,16 @@ const metadata = {
   redirect_uris: ["https://agent.example/callback"], token_endpoint_auth_method: "private_key_jwt",
 };
 
+it("uses a supported request mode and refuses metadata redirects", async () => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const request = new Request(url, init);
+    return Response.redirect(request.url + "/other");
+  });
+  vi.stubGlobal("fetch", fetch);
+  await expect(resolveClient(client)).rejects.toThrow("Invalid agent identity");
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(client, expect.objectContaining({ redirect: "manual" }));
+});
+
 it.each(["jwks_uri", "redirect_uris", "client_id"])("rejects unrelated %s", async field => {
   const other = "https://other.example/app";
   vi.stubGlobal("fetch", async () => Response.json({ ...metadata, [field]: field === "redirect_uris" ? [other] : other }));

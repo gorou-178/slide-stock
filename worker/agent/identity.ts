@@ -24,7 +24,7 @@ function publicUrl(value: unknown) {
 async function documentAt(url: URL) {
   check(Cloudflare.compatibilityFlags.global_fetch_strictly_public);
   const response = await fetch(url.href, {
-    redirect: "error", signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" },
+    redirect: "manual", signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" },
   });
   check(response.ok && response.body);
   const reader = response.body.getReader();
