@@ -12,7 +12,7 @@ import { consent } from "./consent";
 import { limitAgent } from "./rate-limit";
 import { audit } from "./audit";
 
-type Bindings = Pick<Env, "DB" | "OAUTH_KV" | "MUSE_REDIRECT_URI" | "SESSION_SECRET" | "CALLBACK_URL">;
+type Bindings = Pick<Env, "DB" | "AGENT_LIMITER" | "OAUTH_KV" | "MUSE_REDIRECT_URI" | "SESSION_SECRET" | "CALLBACK_URL">;
 type ProviderEnv = Bindings & { OAUTH_PROVIDER?: OAuthHelpers };
 type Client = Pick<Awaited<ReturnType<typeof resolveClient>>, "clientId" | "clientName" | "redirectUris">;
 
@@ -91,7 +91,7 @@ async function stocks(request: Request, env: Bindings, auth: OAuthResourceAuth) 
   const write = request.method === "POST";
   const required = write ? "stocks:write" : "stocks:read";
   if (!scope.includes(required)) return insufficientScope(auth, [required]);
-  const limited = await limitAgent(env.DB, userId, clientId, write ? "create" : "list");
+  const limited = await limitAgent(env.AGENT_LIMITER, userId, clientId, write ? "create" : "list");
   if (limited) return limited;
   const agent = { clientId, scope };
   if (write) return handleCreateStock(request, env, { userId }, agent);
@@ -132,7 +132,7 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
   });
   try {
     const response = await provider.fetch(request, {
-      DB: env.DB, SESSION_SECRET: env.SESSION_SECRET, CALLBACK_URL: env.CALLBACK_URL,
+      AGENT_LIMITER: env.AGENT_LIMITER, DB: env.DB, SESSION_SECRET: env.SESSION_SECRET, CALLBACK_URL: env.CALLBACK_URL,
       OAUTH_KV: clientRegistry(env.OAUTH_KV, muse, client),
     }, {
       props: {}, waitUntil: task => ctx.waitUntil(task),

@@ -4,6 +4,7 @@ import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { applyMigrationsAndSeed, TEST_USERS } from "../../test/helpers";
 import { createSessionCookie } from "../handlers/auth";
 import { digest } from "./identity";
+import { checkLimit } from "../limiter";
 import { handleAgent } from "./server";
 
 beforeAll(applyMigrationsAndSeed);
@@ -13,6 +14,7 @@ const client = "https://agent.example/app";
 const redirect = "https://agent.example/callback";
 const secret = crypto.randomUUID();
 const call = (path: string, options?: RequestInit, muse?: string) => handleAgent(new Request(issuer + path, options), {
+  AGENT_LIMITER: { fetch: request => checkLimit(request, env) },
   MUSE_REDIRECT_URI: muse, DB: env.DB, OAUTH_KV: env.OAUTH_KV, SESSION_SECRET: secret, CALLBACK_URL: issuer + "/api/auth/callback",
 }, createExecutionContext());
 

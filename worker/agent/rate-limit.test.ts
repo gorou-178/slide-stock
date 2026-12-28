@@ -1,32 +1,40 @@
-import { beforeAll, expect, it } from "vitest";
-import { env } from "cloudflare:test";
-import { applyMigrationsAndSeed, TEST_USERS } from "../../test/helpers";
+import { expect, it, vi } from "vitest";
 import { limitAgent } from "./rate-limit";
 
-beforeAll(applyMigrationsAndSeed);
-const user = TEST_USERS[0].id;
-const client = "https://agent.example/app";
-
-it("admits only ten concurrent writes and separates users, clients and operations", async () => {
-  const write = () => limitAgent(env.DB, user, client, "create");
-  const responses = await Promise.all(Array.from({ length: 14 }, write));
-  expect(responses.filter(r => r === null)).toHaveLength(10);
-  expect(responses.filter(r => r?.status === 429)).toHaveLength(4);
-  expect(await limitAgent(env.DB, TEST_USERS[1].id, client, "create")).toBeNull();
-  expect(await limitAgent(env.DB, user, "muse", "create")).toBeNull();
-  expect(await limitAgent(env.DB, user, client, "list")).toBeNull();
+it("sends only a stable opaque key and separates callers and operations", async () => {
+  const keys: string[] = [];
+  const service = {
+    async fetch(request: Request) {
+      expect(request.headers.has("Authorization")).toBe(false);
+      expect(request.headers.has("Cookie")).toBe(false);
+      const key = await request.text();
+      expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      keys.push(request.url + ":" + key);
+      return new Response(null, { status: 204 });
+    },
+  };
+  expect(await limitAgent(service, "user1", "muse", "list")).toBeNull();
+  await limitAgent(service, "user1", "muse", "list");
+  await limitAgent(service, "user2", "muse", "list");
+  await limitAgent(service, "user1", "https://agent.example/app", "list");
+  await limitAgent(service, "user1", "muse", "create");
+  expect(keys[0]).toBe(keys[1]);
+  expect(new Set(keys).size).toBe(4);
 });
 
-it("releases one slot when only the oldest of sixty reads expires", async () => {
-  const read = () => limitAgent(env.DB, user, client, "list");
-  for (let i = 0; i < 60; i++) expect(await read()).toBeNull();
-  await env.DB.prepare("UPDATE agent_rate_limits SET expires = unixepoch('subsec') + 15.9 WHERE rowid = (SELECT min(rowid) FROM agent_rate_limits)").run();
-  const blocked = await read();
-  expect(blocked?.status).toBe(429);
-  expect(Number(blocked?.headers.get("Retry-After"))).toBeGreaterThanOrEqual(15);
-  expect(Number(blocked?.headers.get("Retry-After"))).toBeLessThanOrEqual(16);
-  await env.DB.prepare("UPDATE agent_rate_limits SET expires = 0 WHERE rowid = (SELECT min(rowid) FROM agent_rate_limits)").run();
-  expect(await read()).toBeNull();
-  expect((await read())?.status).toBe(429);
-  expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM agent_rate_limits").first("n")).toBe(60);
+it("returns a conservative wait for an approximate limit", async () => {
+  const service = { fetch: async () => new Response(null, { status: 429 }) };
+  const response = await limitAgent(service, "user", "muse", "create");
+  expect(response?.status).toBe(429);
+  expect(response?.headers.get("Retry-After")).toBe("60");
+  expect(response?.headers.get("Cache-Control")).toBe("no-store");
+});
+
+it("fails closed when the private Worker is absent, broken or unexpected", async () => {
+  for (const service of [undefined, { fetch: vi.fn().mockRejectedValue(new Error("Offline")) },
+    { fetch: async () => new Response("Unexpected") }]) {
+    const response = await limitAgent(service, "user", "muse", "list");
+    expect(response?.status).toBe(503);
+    expect(await response?.json()).toEqual({ error: "temporarily_unavailable" });
+  }
 });
