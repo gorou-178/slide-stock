@@ -9,7 +9,14 @@ const modules = ["index.js", ...readdirSync(root, { recursive: true }).filter(f 
 const origin = "https://stock.example";
 const redirect = "https://agent.example/callback";
 const secret = randomUUID();
-const worker = new Miniflare({
+const limiter = JSON.parse(readFileSync("worker/limiter/wrangler.json", "utf8"));
+assert.equal(limiter.workers_dev, false);
+assert.equal(limiter.preview_urls, false);
+assert.equal(new Set(limiter.ratelimits.map(binding => binding.namespace_id)).size, 2);
+assert.ok(limiter.ratelimits.every(binding => binding.simple.period === 60));
+const pages = {
+  name: "slide-stock",
+  serviceBindings: { AGENT_LIMITER: limiter.name },
   modules,
   compatibilityDate: "2025-02-14",
   compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
@@ -20,6 +27,15 @@ const worker = new Miniflare({
     title: "Example", author_name: "Example", thumbnail_url: "https://speakerdeck.com/example.png",
     html: '<iframe src="https://speakerdeck.com/player/abcdef123456"></iframe>',
   }),
+};
+const worker = new Miniflare({
+  workers: [pages, {
+    name: limiter.name,
+    compatibilityDate: limiter.compatibility_date,
+    modules: true,
+    scriptPath: "worker/limiter/.context/limiter/index.js",
+    ratelimits: Object.fromEntries(limiter.ratelimits.map(({ name, simple }) => [name, { simple }])),
+  }],
 });
 
 async function call(path, status, options = {}) {
@@ -34,6 +50,7 @@ try {
     const sql = readFileSync("migrations/" + file, "utf8").replace(/--.*$/gm, "");
     await db.batch(sql.split(";").filter(s => s.trim()).map(s => db.prepare(s)));
   }
+  assert.equal(await db.prepare("SELECT name FROM sqlite_master WHERE name = 'agent_rate_limits'").first(), null);
   await db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)")
     .bind("user", "sub", "user@example.org", "Example").run();
   for (const path of ["/.well-known/poppy.json", "/.well-known/oauth-authorization-server",
@@ -71,7 +88,7 @@ try {
   assert.equal((await (await call(path, 200, { headers })).json()).items[0].id, stock.id);
   for (let i = 2; i < 10; i++) await (await save(200)).json();
   const limited = await save(429);
-  assert.ok(Number(limited.headers.get("Retry-After")) > 0);
+  assert.equal(limited.headers.get("Retry-After"), "60");
   for (let i = 1; i < 60; i++) await (await call(path, 200, { headers })).json();
   const limitedList = await call(path, 429, { headers });
   assert.equal((await limitedList.json()).error, "rate_limit_exceeded");
