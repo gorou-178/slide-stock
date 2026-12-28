@@ -109,6 +109,25 @@ describe("POST /api/stocks", () => {
     vi.clearAllMocks();
   });
 
+  it("replays agent registrations only for the original client and URL", async () => {
+    const agent = { clientId: "https://agent.example/app", scope: ["stocks:write"] };
+    const create = (slug: string, client = agent) => {
+      const request = createJsonRequest("/api/agent/stocks", "POST", {
+        url: "https://speakerdeck.com/newuser/" + slug,
+      });
+      request.headers.set("Idempotency-Key", "test-key");
+      return handleCreateStock(request, stockEnv(), auth(USER1), client);
+    };
+    const created = await create("first");
+    expect(created.status).toBe(201);
+    const replay = await create("first");
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ id: (await created.json<{ id: string }>()).id });
+    expect((await create("second")).status).toBe(409);
+    expect((await create("second", { ...agent, clientId: "https://other.example/app" })).status).toBe(201);
+    expect(await env.DB.prepare("SELECT count(*) FROM agent_audit WHERE user_id = ? AND operation = 'create'").bind(USER1).first("count(*)")).toBe(2);
+  });
+
   // --- 正常系 ---
 
   describe("正常系", () => {
