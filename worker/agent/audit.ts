@@ -1,3 +1,5 @@
+import type { D1Database } from "@cloudflare/workers-types";
+
 export interface Agent {
   clientId: string;
   scope: string[];

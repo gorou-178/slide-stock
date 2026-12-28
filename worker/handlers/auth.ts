@@ -2,7 +2,7 @@ import { uuidv7 } from "uuidv7";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Env } from "../types";
 
-export interface AuthEnv extends Env {
+export interface AuthEnv extends Omit<Env, "OAUTH_KV"> {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   SESSION_SECRET: string;
