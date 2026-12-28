@@ -456,3 +456,7 @@ Pages プロジェクト名は Cloudflare Dashboard で確認（`slide-stock.pag
 ## エージェント連携
 
 Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサーバーを提供する。発行者は `CALLBACK_URL` のオリジンに固定する。Pages には環境ごとに別の `OAUTH_KV` をバインドし、`global_fetch_strictly_public` を有効にする。認可コード、トークン、同意トランザクション、許可の管理は Cloudflare Workers OAuth Provider に委ねる。公開前に D1 に [0004](../migrations/0004_agent.sql) を適用する。
+
+エージェント用パスは [Pages の入口](../worker/cloudflare.ts) で振り分け、既存画面は Astro のフォーム保護を維持する。手元では `npm run build` 後に Pages のローカル実行環境で検証する。Astro 単体の開発サーバーでは専用入口を経由しない。デプロイ前に対象環境の KV namespace を作成し、[Wrangler 設定](../wrangler.toml) の `OAUTH_KV` に対応する `id` を環境ごとに指定する。
+
+Provider 1.5.0 の署名方式に PS384 が含まれないため、CIMD 取得と署名検証はアプリが担う。検証済みのクライアント情報をリクエスト単位で Provider の `client:` 読み取りに渡す。この内部形式に依存するため、更新時には署名なしの拒否、交換、更新、失効の通しテストを実施する。

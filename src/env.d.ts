@@ -8,6 +8,7 @@ type Runtime = import('@astrojs/cloudflare').Runtime<Env>;
 interface Env {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
+  MUSE_REDIRECT_URI?: string;
   TEST_MODE?: string;
   SESSION_SECRET: string;
   SESSION_MAX_AGE?: string;

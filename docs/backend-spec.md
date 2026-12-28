@@ -2465,3 +2465,7 @@ const MAX_HTML_RESPONSE_SIZE = 500 * 1024;     // 500 KB
 - `/.well-known/` 配下の `oauth-authorization-server`、`oauth-protected-resource`、`poppy.json` と `/openapi.json` を公開する。CIMD の HTTPS URL をクライアント識別子とし、同じホストの鍵で ES256 または PS384 の署名、発行者宛の単一 audience、最長300秒の有効期間、再利用の有無を検証する。
 - `/api/agent/stocks` は Bearer 専用。GET は `stocks:read` で本人のメモを含む一覧、POST は `stocks:write` で URL 登録を提供する。既存 API と同じ所有者制約を使う。任意の `Idempotency-Key` は同一ユーザー・クライアント・正規化 URL の再送で登録 ID を返し、異なる URL は 409 とする。
 - 通常の OAuth 呼び出しも受け付ける。Poppy ヘッダーを伴う場合は [Poppy 1.0](https://personalagentprotocol.org/docs/1.0/spec) の委譲署名、セッション署名、リクエストとアクセストークンへの結び付きを確認する。
+
+### Muse の固定クライアント
+
+Muse が通常の公開 OAuth クライアントとして接続する場合は、運用者が確認済みの HTTPS コールバックを `MUSE_REDIRECT_URI` に設定する。設定時だけ `client_id=muse` と `token_endpoint_auth_method=none` を許可し、PKCE S256 を必須とする。署名付きの CIMD クライアントは常に `private_key_jwt` を要求する。

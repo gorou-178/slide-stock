@@ -12,8 +12,8 @@ const issuer = "https://stock.example";
 const client = "https://agent.example/app";
 const redirect = "https://agent.example/callback";
 const secret = crypto.randomUUID();
-const call = (path: string, options?: RequestInit) => handleAgent(new Request(issuer + path, options), {
-  DB: env.DB, OAUTH_KV: env.OAUTH_KV, SESSION_SECRET: secret, CALLBACK_URL: issuer + "/api/auth/callback",
+const call = (path: string, options?: RequestInit, muse?: string) => handleAgent(new Request(issuer + path, options), {
+  MUSE_REDIRECT_URI: muse, DB: env.DB, OAUTH_KV: env.OAUTH_KV, SESSION_SECRET: secret, CALLBACK_URL: issuer + "/api/auth/callback",
 }, createExecutionContext());
 
 it("advertises the issuer, scopes and signing algorithms", async () => {
@@ -26,6 +26,39 @@ it("advertises the issuer, scopes and signing algorithms", async () => {
   expect(await (await call("/.well-known/poppy.json")).json()).toMatchObject({ protocol_version: "1.0", organization: { domain: "stock.example" } });
   expect((await call("/authorize")).headers.get("location")).toContain("/api/auth/login");
   expect((await call("/api/agent/stocks")).status).toBe(401);
+});
+
+it("only accepts the configured public client and enforces PKCE", async () => {
+  const cookie = "__Host-session=" + await createSessionCookie(TEST_USERS[0].id, secret, 600);
+  const verifier = await digest(crypto.randomUUID());
+  const params = new URLSearchParams({
+    client_id: "muse", redirect_uri: redirect, scope: "stocks:write", response_type: "code",
+    code_challenge: await digest(verifier), code_challenge_method: "S256",
+  });
+  const show = (uri?: string) => call("/authorize?" + params, { headers: { cookie } }, uri);
+  expect((await show()).status).toBe(400);
+  expect((await show(redirect + "/wrong")).status).toBe(400);
+  const page = await show(redirect);
+  expect(page.status).toBe(200);
+  const handle = (await page.text()).match(/name="handle" value="([^"]+)"/)![1];
+  const browser = cookie + "; " + page.headers.get("set-cookie")!.split(";")[0];
+  const result = await call("/authorize", {
+    method: "POST", headers: { cookie: browser, origin: issuer },
+    body: new URLSearchParams({ handle, decision: "allow" }),
+  }, redirect);
+  const code = new URL(result.headers.get("location")!).searchParams.get("code")!;
+  const exchange = (client_id: string) => call("/oauth/token", {
+    method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirect, client_id }),
+  }, redirect);
+  expect((await exchange(client)).status).toBe(401);
+  const tokens = await exchange("muse");
+  expect(tokens.status).toBe(200);
+  const { access_token } = await tokens.json<{ access_token: string }>();
+  const headers = { authorization: "Bearer " + access_token };
+  expect((await call("/api/agent/stocks", { headers }, redirect)).status).toBe(403);
+  expect((await call("/api/agent/stocks", { headers, method: "POST", body: "{}" }, redirect)).status).toBe(400);
+  params.delete("code_challenge");
+  expect((await show(redirect)).status).toBe(400);
 });
 
 it("binds consent to the browser, enforces scopes and revokes access", async () => {

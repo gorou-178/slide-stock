@@ -11,9 +11,16 @@ import { poppy, openapi, scopes } from "./discovery";
 import { consent } from "./consent";
 import { audit } from "./audit";
 
-type Bindings = Pick<Env, "DB" | "OAUTH_KV" | "SESSION_SECRET" | "CALLBACK_URL">;
+type Bindings = Pick<Env, "DB" | "OAUTH_KV" | "MUSE_REDIRECT_URI" | "SESSION_SECRET" | "CALLBACK_URL">;
 type ProviderEnv = Bindings & { OAUTH_PROVIDER?: OAuthHelpers };
-type Client = Awaited<ReturnType<typeof resolveClient>>;
+type Client = Pick<Awaited<ReturnType<typeof resolveClient>>, "clientId" | "clientName" | "redirectUris">;
+
+function museClient(uri?: string): Client | undefined {
+  if (!uri) return;
+  const url = new URL(uri);
+  if (url.protocol !== "https:" || url.username || url.password || url.hash) return;
+  return { clientId: "muse", clientName: "Muse", redirectUris: [uri] };
+}
 const endpoint = "/oauth/token";
 const api = "/api/agent/stocks";
 const metadata = "/.well-known/oauth-authorization-server";
@@ -22,7 +29,7 @@ function error(code: string, status = 400) {
   return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function clientRegistry(kv: KVNamespace, authenticated?: Client) {
+function clientRegistry(kv: KVNamespace, muse?: Client, authenticated?: Client) {
   const clients = new Map<string, Promise<Client>>();
   return new Proxy(kv, {
     get(target, prop) {
@@ -34,7 +41,9 @@ function clientRegistry(kv: KVNamespace, authenticated?: Client) {
         if (!key.startsWith("client:")) return target.get(key, options);
         const id = key.slice("client:".length);
         if (authenticated && authenticated.clientId !== id) return null;
-        if (!clients.has(id)) clients.set(id, authenticated ? Promise.resolve(authenticated) : resolveClient(id));
+        if (id === "muse" && !muse) return null;
+        const registered = authenticated ?? (id === "muse" ? muse : undefined);
+        if (!clients.has(id)) clients.set(id, registered ? Promise.resolve(registered) : resolveClient(id));
         const { clientId, clientName, redirectUris } = await clients.get(id)!;
         return { clientId, clientName, redirectUris, tokenEndpointAuthMethod: "none" };
       };
@@ -42,16 +51,20 @@ function clientRegistry(kv: KVNamespace, authenticated?: Client) {
   });
 }
 
-async function authenticate(request: Request, env: Bindings, issuer: string) {
+async function authenticate(request: Request, env: Bindings, issuer: string, muse?: Client) {
   if (request.headers.has("authorization") ||
     request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/x-www-form-urlencoded") {
     throw new Error("Invalid authentication method");
   }
   const body = new URLSearchParams(await request.text());
   const assertion = body.get("client_assertion");
-  if (!assertion || assertion.length > 16384 || body.has("client_secret") ||
-    body.get("client_assertion_type") !== "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" ||
-    [...body.keys()].some(key => body.getAll(key).length !== 1)) throw new Error("Invalid assertion");
+  const keys = [...body.keys()];
+  if (body.has("client_secret") || new Set(keys).size !== keys.length) throw new Error("Invalid parameters");
+  if (muse && body.get("client_id") === muse.clientId && !body.has("client_assertion") && !body.has("client_assertion_type")) {
+    return { client: muse, request: new Request(request.url, { method: "POST", body }) };
+  }
+  if (!assertion || assertion.length > 16384 ||
+    body.get("client_assertion_type") !== "urn:ietf:params:oauth:client-assertion-type:jwt-bearer") throw new Error("Invalid assertion");
   const id = body.get("client_id") ?? decodeJwt(assertion).iss;
   if (!id) throw new Error("Missing client ID");
   const client = await resolveClient(id);
@@ -97,10 +110,11 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     "/connections": ["GET", "POST"], [metadata]: ["GET"], "/.well-known/oauth-protected-resource": ["GET"],
   };
   if (!methods[path]?.includes(request.method)) return error("invalid_request", 405);
+  const muse = museClient(env.MUSE_REDIRECT_URI);
   let client: Client | undefined;
   if (path === endpoint) {
     try {
-      ({ client, request } = await authenticate(request, env, origin));
+      ({ client, request } = await authenticate(request, env, origin, muse));
     } catch {
       return error("invalid_client", 401);
     }
@@ -116,7 +130,7 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
   try {
     const response = await provider.fetch(request, {
       DB: env.DB, SESSION_SECRET: env.SESSION_SECRET, CALLBACK_URL: env.CALLBACK_URL,
-      OAUTH_KV: clientRegistry(env.OAUTH_KV, client),
+      OAUTH_KV: clientRegistry(env.OAUTH_KV, muse, client),
     }, {
       props: {}, waitUntil: task => ctx.waitUntil(task),
       passThroughOnException: () => ctx.passThroughOnException(),
@@ -124,9 +138,9 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     if (path === metadata && response.ok) {
       return Response.json({
         ...await response.json<object>(), client_id_metadata_document_supported: true,
-        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+        token_endpoint_auth_methods_supported: muse ? ["private_key_jwt", "none"] : ["private_key_jwt"],
         token_endpoint_auth_signing_alg_values_supported: algorithms,
-        revocation_endpoint_auth_methods_supported: ["private_key_jwt"],
+        revocation_endpoint_auth_methods_supported: muse ? ["private_key_jwt", "none"] : ["private_key_jwt"],
       });
     }
     if (path === api || path === endpoint) response.headers.set("Cache-Control", "no-store");
