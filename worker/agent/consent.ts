@@ -33,7 +33,7 @@ function redirect(location: string, headers = new Headers()) {
   return new Response(null, { status: 303, headers });
 }
 
-export async function consent(request: Request, env: Pick<Env, "DB" | "SESSION_SECRET">, oauth: OAuthHelpers) {
+export async function consent(request: Request, env: Pick<Env, "DB" | "SESSION_SECRET">, oauth: OAuthHelpers, report: (stage: "authorization_parameters" | "consent_details" | "consent_storage") => void) {
   const url = new URL(request.url);
   const post = request.method === "POST";
   if (post && request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
@@ -67,11 +67,14 @@ export async function consent(request: Request, env: Pick<Env, "DB" | "SESSION_S
     return page("連携中のエージェント", account, '<p><a href="/connect">エージェント接続手順</a></p>' + connections);
   }
   if (!form) {
+    report("authorization_parameters");
     const parsed = await oauth.parseAuthRequest(request);
     if (parsed.codeChallengeMethod !== "S256" || !parsed.codeChallenge || !parsed.scope.length ||
       parsed.scope.some(s => !Object.hasOwn(scopes, s))) return new Response("Invalid scope or PKCE", { status: 400 });
+    report("consent_details");
     const client = await oauth.describeConsent(parsed);
     const transaction = { ...parsed, accountId: userId };
+    report("consent_storage");
     const { handle, headers } = await oauth.beginConsent(transaction);
     return page("スライドへのアクセスを許可しますか？", account,
       `<h2><bdi>${escape(client.clientName)}</bdi></h2>申請元（自己申告名）<br><bdi>${escape(parsed.clientId)}</bdi>

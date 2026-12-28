@@ -30,7 +30,7 @@ function error(code: string, status = 400) {
   return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function clientRegistry(kv: KVNamespace, muse?: Client, authenticated?: Client) {
+function clientRegistry(kv: KVNamespace, report: (stage: string) => void, muse?: Client, authenticated?: Client) {
   const clients = new Map<string, Promise<Client>>();
   return new Proxy(kv, {
     get(target, prop) {
@@ -44,7 +44,10 @@ function clientRegistry(kv: KVNamespace, muse?: Client, authenticated?: Client) 
         if (authenticated && authenticated.clientId !== id) return null;
         if (id === "muse" && !muse) return null;
         const registered = authenticated ?? (id === "muse" ? muse : undefined);
-        if (!clients.has(id)) clients.set(id, registered ? Promise.resolve(registered) : resolveClient(id));
+        if (!clients.has(id)) clients.set(id, registered ? Promise.resolve(registered) : resolveClient(id, report).then(client => {
+          report("authorization_parameters");
+          return client;
+        }));
         const { clientId, clientName, redirectUris } = await clients.get(id)!;
         return { clientId, clientName, redirectUris, tokenEndpointAuthMethod: "none" };
       };
@@ -122,18 +125,20 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
       return error("invalid_client", 401);
     }
   }
+  let stage = "account_lookup";
+  const report = (value: string) => { stage = value; };
   const provider = new OAuthProvider<ProviderEnv>({
     apiRoute: api, authorizeEndpoint: "/authorize", tokenEndpoint: endpoint,
     scopesSupported: Object.keys(scopes), allowTokenExchangeGrant: false,
     resourceMetadata: { resource: origin, authorization_servers: [origin], scopes_supported: Object.keys(scopes) },
     apiHandler: { fetch: (req: Request, bindings: ProviderEnv, context: ExecutionContext) =>
       stocks(req, bindings, (context as ExecutionContext & { auth: OAuthResourceAuth }).auth) },
-    defaultHandler: { fetch: (req, bindings) => consent(req, bindings, bindings.OAUTH_PROVIDER!) },
+    defaultHandler: { fetch: (req, bindings) => consent(req, bindings, bindings.OAUTH_PROVIDER!, report) },
   });
   try {
     const response = await provider.fetch(request, {
       AGENT_LIMITER: env.AGENT_LIMITER, DB: env.DB, SESSION_SECRET: env.SESSION_SECRET, CALLBACK_URL: env.CALLBACK_URL,
-      OAUTH_KV: clientRegistry(env.OAUTH_KV, muse, client),
+      OAUTH_KV: clientRegistry(env.OAUTH_KV, report, muse, client),
     }, {
       props: {}, waitUntil: task => ctx.waitUntil(task),
       passThroughOnException: () => ctx.passThroughOnException(),
@@ -149,6 +154,11 @@ export async function handleAgent(request: Request, env: Bindings, ctx: Executio
     if (path === api || path === endpoint) response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (e) {
+    if (path === "/authorize" && request.method === "GET") {
+      return Response.json({
+        error: e instanceof AuthorizationError ? e.code : "invalid_request", error_description: stage,
+      }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
     if (e instanceof AuthorizationError) return error(e.code);
     if (path === "/authorize") return error("invalid_request");
     throw e;
