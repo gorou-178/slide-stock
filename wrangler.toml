@@ -12,7 +12,7 @@ pages_build_output_dir = "./dist"
 
 # --- 環境変数（本番 Pages にも反映される） ---
 [vars]
-MAINTENANCE_MODE = "agent"
+MAINTENANCE_MODE = "off"
 CALLBACK_URL = "https://slide-stock.gorou.dev/api/auth/callback"
 # SESSION_MAX_AGE = "604800"  — セッション有効期間（秒）、省略時 604800（7日）
 

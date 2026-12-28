@@ -87,6 +87,8 @@ skill has multi-step workflows, checklists, and quality gates that produce bette
 results than an ad-hoc answer. When in doubt, invoke the skill. A false positive is
 cheaper than a false negative.
 
+Skillの利用は`AGENTS.md`の禁止事項を上書きしない。このプロジェクトでは、`/ship`を含めてエージェントは`git push`を実行しない。
+
 Key routing rules:
 - Product ideas, "is this worth building", brainstorming → invoke /office-hours
 - Strategy, scope, "think bigger", "what should we build" → invoke /plan-ceo-review

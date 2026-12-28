@@ -149,7 +149,7 @@ claude.ai から GitHub MCP Server を経由してタスクを実行する。
 
 **前提条件:**
 
-- claude.ai に GitHub MCP Server が接続されていること（セットアップ手順: [5.5 GitHub MCP セットアップ](#55-github-mcp-セットアップリモートモード用) を参照）
+- claude.ai に GitHub MCP Server が接続されていること（セットアップ手順: [5.3 GitHub MCP セットアップ](#53-github-mcp-セットアップリモートモード用) を参照）
 
 **能力と制限:**
 
@@ -337,10 +337,6 @@ claude.ai から GitHub リポジトリを操作するために、GitHub MCP Ser
 ## 関連ドキュメント
 
 - [architecture-spec.md](architecture-spec.md) -- アーキテクチャ全体設計
-- [backend-spec.md](backend-spec.md) -- 認証・API バックエンド仕様
+- [backend-spec.md](backend-spec.md) -- 認証、Stock API、Memo API、プロバイダ検出、oEmbed仕様
 - [data-model-spec.md](data-model-spec.md) -- データベーススキーマ・マイグレーション
 - [frontend-spec.md](frontend-spec.md) -- UI コンポーネント・画面仕様
-- [provider-spec.md](provider-spec.md) -- スライドプロバイダ検出仕様
-- [oembed-spec.md](oembed-spec.md) -- oEmbed メタデータ取得仕様
-- [stock-api-spec.md](stock-api-spec.md) -- Stock API 仕様
-- [memo-api-spec.md](memo-api-spec.md) -- Memo API 仕様
