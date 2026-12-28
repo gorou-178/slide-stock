@@ -460,3 +460,15 @@ Astro SSR の同一オリジンで OAuth 認可サーバーとリソースサー
 エージェント用パスは [Pages の入口](../worker/cloudflare.ts) で振り分け、既存画面は Astro のフォーム保護を維持する。手元では `npm run build` 後に Pages のローカル実行環境で検証する。Astro 単体の開発サーバーでは専用入口を経由しない。デプロイ前に対象環境の KV namespace を作成し、[Wrangler 設定](../wrangler.toml) の `OAUTH_KV` に対応する `id` を環境ごとに指定する。
 
 Provider 1.5.0 の署名方式に PS384 が含まれないため、CIMD 取得と署名検証はアプリが担う。検証済みのクライアント情報をリクエスト単位で Provider の `client:` 読み取りに渡す。この内部形式に依存するため、更新時には署名なしの拒否、交換、更新、失効の通しテストを実施する。
+
+## メンテナンスの切り替え
+
+[Wrangler 設定](../wrangler.toml) の `[vars]` で `MAINTENANCE_MODE` を変更し、対象の Pages 環境に再デプロイする。通常運転に戻すときも同じ手順で `off` を反映する。
+
+| 設定値 | 停止範囲 | 切り替え後の確認 |
+| --- | --- | --- |
+| `off` または未設定 | 通常運転 | トップと `/api/health` が 200、未認証の `/api/agent/stocks` が 401 |
+| `agent` | `/api/agent` とその配下 | 上記の Agent API が 503、トップとヘルスチェックが 200 |
+| `all` | 静的ファイル、認証、ヘルスチェックを含む全経路 | 上記の全経路が 503 |
+
+[配信ルール](../public/_routes.json) により通常時も静的ファイルを含む全リクエストが Pages の Worker を通るため、Worker の呼び出し回数が増える。切り替えは [Pages の入口](../worker/cloudflare.ts) で行い、D1 と KV に依存しない。ローカル検証には `npm run build` の後で `node scripts/check-maintenance.mjs` を使う。

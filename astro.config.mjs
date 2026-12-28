@@ -1,7 +1,6 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import cloudflare from '@astrojs/cloudflare';
-import { agentPaths } from "./worker/agent/paths.ts";
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -16,7 +15,6 @@ export default defineConfig({
   output: 'server',
   adapter: cloudflare({
     workerEntryPoint: { path: "./worker/cloudflare.ts" },
-    routes: { extend: { include: agentPaths.map(pattern => ({ pattern })) } },
     platformProxy: {
       enabled: true, // dev 環境で D1/Queue バインディングを利用可能に
     },
