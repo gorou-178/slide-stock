@@ -77,6 +77,7 @@ it("binds consent to the browser, enforces scopes and revokes access", async () 
   const show = () => call("/authorize?" + params, { headers: { cookie } });
   const page = await show();
   expect(page.status).toBe(200);
+  expect(page.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://agent.example");
   const html = await page.text();
   expect(html).toContain("&lt;script&gt;");
   const handle = html.match(/name="handle" value="([^"]+)"/)![1];

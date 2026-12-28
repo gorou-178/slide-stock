@@ -6,11 +6,12 @@ import { scopes } from "./discovery";
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
-function page(title: string, account: string, body: string, headers = new Headers()) {
+function page(title: string, account: string, body: string, headers = new Headers(), callback?: string) {
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "no-store");
   headers.set("Referrer-Policy", "same-origin");
-  headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  const destination = callback ? " " + new URL(callback).origin : "";
+  headers.set("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'${destination}`);
   return new Response(`<!doctype html><html lang="ja"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} | Slide Stock</title>
     <style>body{background:#f4f6fa;color:#182844;font:16px/1.7 system-ui;margin:0}
@@ -76,7 +77,7 @@ export async function consent(request: Request, env: Pick<Env, "DB" | "SESSION_S
       ${permissions(parsed.scope)}<p>連携を解除するまでアクセスを更新できます。</p>
       <p>戻り先<br><bdi>${escape(parsed.redirectUri)}</bdi></p>
       <form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(handle)}">
-      <button name="decision" value="deny">拒否する</button> <button name="decision" value="allow">許可する</button></form>`, headers);
+      <button name="decision" value="deny">拒否する</button> <button name="decision" value="allow">許可する</button></form>`, headers, parsed.redirectUri);
   }
   const handle = String(form.get("handle"));
   if (form.get("decision") === "deny") {
