@@ -503,13 +503,8 @@ npx wrangler d1 execute slide-stock-db --remote --command="SELECT name FROM sqli
 npx wrangler d1 execute slide-stock-db --remote --file=migrations/0004_agent.sql
 ```
 
-6. 旧版の 0005 は実行しない。運用者が対象ブランチを push し、PR の CI 通過を確認して main にマージする。Pages の Git 連携が有効なら本番デプロイの成功を確認する。手動配信の場合は main でビルドし、`npx wrangler pages deploy dist/ --project-name slide-stock --branch main` を実行する。
+レート制限用の D1 マイグレーションは不要。
+
+6. 運用者が対象ブランチを push し、PR の CI 通過を確認して main にマージする。Pages の Git 連携が有効なら本番デプロイの成功を確認する。手動配信の場合は main でビルドし、`npx wrangler pages deploy dist/ --project-name slide-stock --branch main` を実行する。
 7. `agent` 停止中にトップ、`/api/health`、`/connect`、`/.well-known/poppy.json`、`/openapi.json` が 200、`/api/agent/stocks` が 503 になることを確認する。`off` に戻して Pages を再デプロイし、未認証の Agent API が 401、認可済みの一覧取得と登録が成功することを確認する。未認証の確認だけでは判定 Worker への接続は検証できない。認可済みで 503 ならサービス名とバインディングを確認する。
-8. 旧版の 0005 を適用済みの場合に限り、旧版への切り戻し期間が終わってから次を実行する。[0006](../migrations/0006_drop_agent_rate_limits.sql) は旧カウンター表と付随するインデックスを削除する。新規環境では不要。
-
-```bash
-npx wrangler d1 execute slide-stock-db --remote --file=migrations/0006_drop_agent_rate_limits.sql
-npx wrangler d1 execute slide-stock-db --remote --command="SELECT name FROM sqlite_master WHERE name='agent_rate_limits'"
-```
-
-確認結果は0行。障害時は `agent` で停止して判定 Worker と Pages を直前の正常な組み合わせに戻す。表削除後に D1 方式へ戻す場合は、旧版の `0005_agent_rate_limits.sql` で空の表を再作成してから旧版を有効にする。以前のカウントは復元されない。
+8. 障害時は `agent` で停止して判定 Worker と Pages を直前の正常な組み合わせに戻す。
