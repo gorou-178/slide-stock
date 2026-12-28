@@ -69,9 +69,16 @@ try {
   const stock = await (await save(201)).json();
   assert.equal((await (await save(200)).json()).id, stock.id);
   assert.equal((await (await call(path, 200, { headers })).json()).items[0].id, stock.id);
+  for (let i = 2; i < 10; i++) await (await save(200)).json();
+  const limited = await save(429);
+  assert.ok(Number(limited.headers.get("Retry-After")) > 0);
+  for (let i = 1; i < 60; i++) await (await call(path, 200, { headers })).json();
+  const limitedList = await call(path, 429, { headers });
+  assert.equal((await limitedList.json()).error, "rate_limit_exceeded");
+  await (await call("/api/stocks", 200, { headers: { cookie } })).json();
   await token({ token: access_token, token_type_hint: "access_token" });
   await call(path, 401, { headers });
-  console.log("Built Worker passed discovery, consent, exchange, save, retry, list and revocation checks.");
+  console.log("Built Worker passed discovery, consent, exchange, save, retry, list, rate limits, Web access and revocation checks.");
 } finally {
   await worker.dispose();
 }

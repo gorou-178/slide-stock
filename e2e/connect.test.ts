@@ -11,6 +11,7 @@ test("利用者はログイン前に接続先と権限、解除方法を確認�
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL(page.url()).origin);
   await expect(page.getByRole("status").first()).toContainText("コピーしました");
   await expect(page.locator("article")).toContainText("個人メモ");
+  await expect(page.locator("article")).toContainText("一覧取得は60回、登録は10回");
   await expect(page.getByRole("link", { name: "連携管理へ" })).toHaveAttribute("href", "/connections");
   await page.getByText("手動で設定する場合").click();
   await expect(page.locator("article")).toContainText(new URL(page.url()).origin + "/oauth/token");

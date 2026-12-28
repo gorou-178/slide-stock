@@ -24,6 +24,12 @@ it("advertises the issuer, scopes and signing algorithms", async () => {
   });
   expect(await (await call("/.well-known/oauth-protected-resource")).json()).toMatchObject({ resource: issuer, authorization_servers: [issuer] });
   expect(await (await call("/.well-known/poppy.json")).json()).toMatchObject({ protocol_version: "1.0", organization: { domain: "stock.example" } });
+  const spec = await (await call("/openapi.json")).json<{ paths: Record<string, Record<string, { responses: object }>> }>();
+  for (const method of ["get", "post"]) {
+    expect(spec.paths["/api/agent/stocks"][method].responses).toMatchObject({
+      429: { headers: { "Retry-After": { schema: { type: "integer" } } } },
+    });
+  }
   expect((await call("/authorize")).headers.get("location")).toContain("/api/auth/login");
   expect((await call("/api/agent/stocks")).status).toBe(401);
 });

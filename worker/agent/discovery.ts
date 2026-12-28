@@ -1,3 +1,5 @@
+import { limits } from "./rate-limit";
+
 export const scopes: Record<string, string> = {
   "stocks:read": "保存したスライドの一覧と個人メモを読み取ります。保存内容は変わりません。",
   "stocks:write": "あなたのアカウントにスライドを追加します。追加したスライドは後で削除できます。",
@@ -25,6 +27,11 @@ export function openapi(origin: string) {
     memo_text: { type: ["string", "null"] },
   } };
   const json = (schema: object) => ({ "application/json": { schema } });
+  const limited = (limit: number) => ({
+    description: `Up to ${limit} requests per user and client in the last 60 seconds. Wait before retrying.`,
+    headers: { "Retry-After": { description: "Seconds to wait", schema: { type: "integer", minimum: 1 } } },
+    content: json({ type: "object", properties: { error: { const: "rate_limit_exceeded" } } }),
+  });
   const saved = { description: "Saved stock", content: json({ type: "object", properties: { id } }) };
   return Response.json({
     openapi: "3.1.0", info: { title: "Slide Stock", version: "1.0" }, servers: [{ url: origin }],
@@ -38,7 +45,7 @@ export function openapi(origin: string) {
           { name: "cursor", in: "query", schema: { type: "string" } },
           { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
         ],
-        responses: { 200: { description: "Your slides and notes", content: json({ type: "object", properties: {
+        responses: { 429: limited(limits.list), 200: { description: "Your slides and notes", content: json({ type: "object", properties: {
           items: { type: "array", items: stock }, next_cursor: { type: ["string", "null"] }, has_more: { type: "boolean" },
         } }) } },
       },
@@ -48,7 +55,7 @@ export function openapi(origin: string) {
         requestBody: { required: true, content: json({ type: "object", required: ["url"], properties: {
           url: { type: "string", format: "uri", description: "Public SpeakerDeck, Docswell or Google Slides URL" },
         } }) },
-        responses: { 200: saved, 201: saved, 409: { description: "Duplicate stock or conflicting key" } },
+        responses: { 200: saved, 201: saved, 429: limited(limits.create), 409: { description: "Duplicate stock or conflicting key" } },
       },
     } },
   });
